@@ -64,6 +64,30 @@ interface ColorVariantItem {
   stock: number;
 }
 
+interface OrderedLineItem {
+  id?: string;
+  title?: string;
+  name?: string;
+  quantity?: number;
+  price?: number;
+  selectedColor?: string;
+  image?: string;
+  imageUrl?: string;
+}
+
+const parseOrderItems = (rawItems: any): OrderedLineItem[] => {
+  if (Array.isArray(rawItems)) return rawItems;
+  if (typeof rawItems === 'string') {
+    try {
+      const parsed = JSON.parse(rawItems);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
 export default function AdminDashboardPage() {
   const [currentUser, setCurrentUser] = useState<any | null>(null);
   const [pinInput, setPinInput] = useState('');
@@ -393,11 +417,18 @@ export default function AdminDashboardPage() {
   }, [ordersList]);
 
   const filteredOrders = useMemo(() => {
+    const q = orderSearchQuery.toLowerCase();
     return ordersList.filter((o) => {
+      const items = parseOrderItems(o.items);
+      const matchesProduct = items.some((item) =>
+        (item.title || item.name || '').toLowerCase().includes(q)
+      );
+
       const matchesSearch =
-        o.orderReference?.toLowerCase().includes(orderSearchQuery.toLowerCase()) ||
-        o.customerName?.toLowerCase().includes(orderSearchQuery.toLowerCase()) ||
-        o.customerPhone?.toLowerCase().includes(orderSearchQuery.toLowerCase());
+        matchesProduct ||
+        o.orderReference?.toLowerCase().includes(q) ||
+        o.customerName?.toLowerCase().includes(q) ||
+        o.customerPhone?.toLowerCase().includes(q);
 
       const matchesStatus = orderStatusFilter === 'ALL' || o.status === orderStatusFilter;
       return matchesSearch && matchesStatus;
@@ -750,7 +781,7 @@ export default function AdminDashboardPage() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
                 <div>
                   <h3 className="text-xl font-black text-[#0B1B3D]">Customer Orders & Slips</h3>
-                  <p className="text-xs text-slate-400">Inspect transfer receipts and update delivery progress</p>
+                  <p className="text-xs text-slate-400">Inspect paid items, transfer receipts, and update delivery progress</p>
                 </div>
 
                 <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-2xl text-[11px] font-bold">
@@ -771,7 +802,7 @@ export default function AdminDashboardPage() {
               <div className="relative">
                 <input
                   type="text"
-                  placeholder="Search by Order ID, Customer Name, or Phone..."
+                  placeholder="Search by Product Name, Order Ref, Customer Name, or Phone..."
                   value={orderSearchQuery}
                   onChange={(e) => setOrderSearchQuery(e.target.value)}
                   className="w-full bg-slate-50 border border-slate-200 rounded-2xl py-3 pl-10 pr-4 text-xs focus:outline-none focus:border-[#0B1B3D]"
@@ -783,7 +814,7 @@ export default function AdminDashboardPage() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-100 text-slate-400 uppercase font-bold text-[10px] tracking-wider">
                     <tr>
-                      <th className="p-3.5">Reference</th>
+                      <th className="p-3.5">Ordered Products</th>
                       <th className="p-3.5">Customer</th>
                       <th className="p-3.5">Delivery Address</th>
                       <th className="p-3.5">Total</th>
@@ -798,70 +829,120 @@ export default function AdminDashboardPage() {
                         <td colSpan={7} className="p-8 text-center text-slate-400">No orders found.</td>
                       </tr>
                     ) : (
-                      filteredOrders.map((order) => (
-                        <tr key={order.id} className="hover:bg-slate-50/60 transition">
-                          <td className="p-3.5 font-mono font-bold text-[#0B1B3D]">{order.orderReference}</td>
-                          <td className="p-3.5">
-                            <p className="font-bold text-slate-900">{order.customerName}</p>
-                            <p className="text-[11px] text-slate-400 font-mono">{order.customerPhone}</p>
-                          </td>
-                          <td className="p-3.5 text-slate-600 font-medium">
-                            <p className="font-bold text-[#0B1B3D]">{order.deliveryState}</p>
-                            <p className="text-[10px] text-slate-400 truncate max-w-[140px]">{order.deliveryAddress || 'Pickup'}</p>
-                          </td>
-                          <td className="p-3.5 font-black text-slate-900">₦{order.totalAmount?.toLocaleString()}</td>
-                          <td className="p-3.5">
-                            {order.receiptUrl ? (
-                              <button
-                                onClick={() => setPreviewReceipt(order.receiptUrl)}
-                                className="inline-flex items-center gap-1 text-[#0B1B3D] bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer text-[11px]"
+                      filteredOrders.map((order) => {
+                        const orderedItems = parseOrderItems(order.items);
+                        return (
+                          <tr key={order.id} className="hover:bg-slate-50/60 transition align-top">
+                            <td className="p-3.5 min-w-[220px] max-w-[280px]">
+                              <div className="space-y-1.5">
+                                {orderedItems.length > 0 ? (
+                                  orderedItems.map((item, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="bg-slate-50 border border-slate-200/80 rounded-xl px-2.5 py-1.5 flex items-start justify-between gap-2"
+                                    >
+                                      <div className="min-w-0">
+                                        <p className="font-bold text-[#0B1B3D] leading-snug">
+                                          {item.title || item.name || 'Product'}
+                                        </p>
+                                        {item.selectedColor && (
+                                          <span className="text-[10px] font-bold text-amber-700 block">
+                                            Shade: {item.selectedColor}
+                                          </span>
+                                        )}
+                                        {item.price !== undefined && (
+                                          <span className="text-[10px] text-slate-500 font-mono">
+                                            ₦{Number(item.price).toLocaleString()} each
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="font-mono text-[11px] font-black bg-[#0B1B3D] text-[#D4AF37] px-2 py-0.5 rounded-md shrink-0">
+                                        ×{item.quantity || 1}
+                                      </span>
+                                    </div>
+                                  ))
+                                ) : (
+                                  <span className="text-slate-400 italic">No product items recorded</span>
+                                )}
+                                <p className="font-mono text-[10px] text-slate-400 pt-0.5">
+                                  Ref: {order.orderReference}
+                                </p>
+                              </div>
+                            </td>
+                            <td className="p-3.5">
+                              <p className="font-bold text-slate-900">{order.customerName}</p>
+                              <p className="text-[11px] text-slate-400 font-mono">{order.customerPhone}</p>
+                              {order.customerEmail && (
+                                <p className="text-[10px] text-slate-400 truncate max-w-[150px]">{order.customerEmail}</p>
+                              )}
+                            </td>
+                            <td className="p-3.5 text-slate-600 font-medium max-w-[200px]">
+                              <p className="font-bold text-[#0B1B3D]">{order.deliveryState}</p>
+                              <p className="text-[11px] text-slate-500 leading-snug">
+                                {order.deliveryAddress || 'Pickup'}
+                              </p>
+                              {order.alternateAddress && (
+                                <p className="text-[10px] text-amber-700 bg-amber-50 border border-amber-200/60 rounded-lg px-2 py-1 mt-1">
+                                  Note: {order.alternateAddress}
+                                </p>
+                              )}
+                            </td>
+                            <td className="p-3.5 font-black text-slate-900 whitespace-nowrap">
+                              ₦{order.totalAmount?.toLocaleString()}
+                            </td>
+                            <td className="p-3.5">
+                              {order.receiptUrl ? (
+                                <button
+                                  onClick={() => setPreviewReceipt(order.receiptUrl)}
+                                  className="inline-flex items-center gap-1 text-[#0B1B3D] bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer text-[11px] whitespace-nowrap"
+                                >
+                                  <Eye size={13} /> View Slip
+                                </button>
+                              ) : (
+                                <span className="text-slate-400 italic">No proof</span>
+                              )}
+                            </td>
+                            <td className="p-3.5">
+                              <span
+                                className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase whitespace-nowrap ${
+                                  order.status === 'pending_verification'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : order.status === 'confirmed'
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : order.status === 'dispatched'
+                                    ? 'bg-purple-100 text-purple-800'
+                                    : 'bg-emerald-100 text-emerald-800'
+                                }`}
                               >
-                                <Eye size={13} /> View Slip
-                              </button>
-                            ) : (
-                              <span className="text-slate-400 italic">No proof</span>
-                            )}
-                          </td>
-                          <td className="p-3.5">
-                            <span
-                              className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
-                                order.status === 'pending_verification'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : order.status === 'confirmed'
-                                  ? 'bg-blue-100 text-blue-800'
-                                  : order.status === 'dispatched'
-                                  ? 'bg-purple-100 text-purple-800'
-                                  : 'bg-emerald-100 text-emerald-800'
-                              }`}
-                            >
-                              {order.status.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td className="p-3.5">
-                            <div className="flex items-center gap-2">
-                              <select
-                                value={order.status}
-                                onChange={(e) => handleStatusChange(order.id, e.target.value)}
-                                className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-semibold focus:outline-none focus:border-[#0B1B3D]"
-                              >
-                                <option value="pending_verification">Pending Slip</option>
-                                <option value="confirmed">Approve / Confirmed</option>
-                                <option value="processing">Packing / Quality</option>
-                                <option value="dispatched">Dispatched</option>
-                                <option value="delivered">Delivered</option>
-                              </select>
+                                {order.status.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="p-3.5">
+                              <div className="flex items-center gap-2">
+                                <select
+                                  value={order.status}
+                                  onChange={(e) => handleStatusChange(order.id, e.target.value)}
+                                  className="bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs font-semibold focus:outline-none focus:border-[#0B1B3D]"
+                                >
+                                  <option value="pending_verification">Pending Slip</option>
+                                  <option value="confirmed">Approve / Confirmed</option>
+                                  <option value="processing">Packing / Quality</option>
+                                  <option value="dispatched">Dispatched</option>
+                                  <option value="delivered">Delivered</option>
+                                </select>
 
-                              <button
-                                onClick={() => handleDeleteOrder(order.id, order.orderReference)}
-                                className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition cursor-pointer"
-                                title="Delete Order"
-                              >
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                                <button
+                                  onClick={() => handleDeleteOrder(order.id, order.orderReference)}
+                                  className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition cursor-pointer"
+                                  title="Delete Order"
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
